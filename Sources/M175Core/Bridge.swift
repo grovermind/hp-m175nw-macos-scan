@@ -29,6 +29,12 @@ public final class Bridge {
         // Refuse unknown host names so a web page cannot reach the scanner through DNS rebinding.
         let host = (q.headers["host"] ?? "").split(separator: ":").first.map { $0.lowercased() } ?? ""
         guard ["127.0.0.1", "localhost", Self.hostName, Self.hostName + "."].contains(host) else { return r.send(403) }
+        // Browsers add these; Apple's scanner client does not. Stops web pages from starting scans.
+        guard q.headers["origin"] == nil, ["none", nil].contains(q.headers["sec-fetch-site"]) else { return r.send(403) }
+        if q.method == "POST" {
+            let type = (q.headers["content-type"] ?? "").split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased()
+            guard ["text/xml", "application/xml"].contains(type) else { return r.send(415) }
+        }
 
         if trace { log("\(q.method) \(q.path) \(q.headers) \(String(decoding: q.body, as: UTF8.self))") }
         switch (q.method, q.path) {

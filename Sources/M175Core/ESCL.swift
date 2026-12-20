@@ -32,11 +32,15 @@ public struct ScanSettings: Equatable {
 
         let maxHeight = feeder ? Hardware.feederHeight : Hardware.platenHeight
         // eSCL regions are in 1/300 inch.
-        func length(_ name: String) -> Int? { doc.text(name).flatMap { Double($0) }.map { Int((min(max($0, 0), 100_000) * 10 / 3).rounded()) } }
-        x = min(length("XOffset") ?? 0, Hardware.width - 1)
-        y = min(length("YOffset") ?? 0, maxHeight - 1)
-        width = min(length("Width") ?? Hardware.width, Hardware.width - x)
-        height = min(length("Height") ?? maxHeight, maxHeight - y)
+        func length(_ name: String) throws -> Int? {
+            guard let v = doc.text(name).flatMap({ Double($0) }) else { return nil }
+            guard v.isFinite else { throw SocketError("invalid \(name)") }
+            return Int((min(max(v, 0), 100_000) * 10 / 3).rounded())
+        }
+        x = min(try length("XOffset") ?? 0, Hardware.width - 1)
+        y = min(try length("YOffset") ?? 0, maxHeight - 1)
+        width = min(try length("Width") ?? Hardware.width, Hardware.width - x)
+        height = min(try length("Height") ?? maxHeight, maxHeight - y)
         guard width > 0, height > 0 else { throw SocketError("empty scan region") }
     }
 }

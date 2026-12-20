@@ -28,7 +28,7 @@ If the printer is replaced or renamed, run `./install.sh` again.
 
 - Flatbed up to 600 dpi, document feeder up to 300 dpi, color or 8-bit gray.
 - No 1-bit black and white: the printer lists it but rejects the request.
-- The document feeder is covered by tests against a mock printer, not yet by a real one.
+- After a feeder jam or a cancelled scan, the printer may refuse new jobs for a minute or two.
 
 ## Development
 

@@ -113,8 +113,8 @@ final class SocketReader {
     func body(headers: [String: String], untilClose: Bool, limit: Int = .max, sink: (Data) throws -> Bool) throws {
         var total = 0
         func take(_ count: Int) throws -> Bool {
+            guard count <= limit - total else { throw SocketError("body too large") } // cannot overflow
             total += count
-            if total > limit { throw SocketError("body too large") }
             var left = count
             while left > 0 {
                 if buf.isEmpty, try !fill() { throw SocketError("connection closed early") }

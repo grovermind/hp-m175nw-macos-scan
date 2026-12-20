@@ -38,6 +38,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertThrowsError(try ScanSettings(escl: settingsXML(dpi: 123)))
         XCTAssertThrowsError(try ScanSettings(escl: settingsXML(source: "Feeder", dpi: 600)))
     }
+    func testRejectsNonFiniteRegion() {
+        for bad in ["nan", "inf"] { XCTAssertThrowsError(try ScanSettings(escl: settingsXML(region: "<pwg:XOffset>\(bad)</pwg:XOffset>")), bad) }
+    }
     func testRejectsMalformedXML() { XCTAssertThrowsError(try ScanSettings(escl: Data("nope".utf8))) }
 }
 
@@ -50,9 +53,11 @@ final class BridgeTests: XCTestCase {
         server = try HTTPServer(port: 0, handler: b.handle)
     }
     override func tearDown() { server?.stop(); printer?.server.stop() }
-    func call(_ method: String, _ path: String, body: Data? = nil, host: String? = nil) async throws -> (Int, Data, HTTPURLResponse) {
+    func call(_ method: String, _ path: String, body: Data? = nil, host: String? = nil, headers: [String: String] = [:]) async throws -> (Int, Data, HTTPURLResponse) {
         var q = URLRequest(url: URL(string: path.hasPrefix("http") ? path : "http://127.0.0.1:\(server.port)\(path)")!, timeoutInterval: 10)
         q.httpMethod = method; q.httpBody = body
+        if body != nil { q.setValue("text/xml", forHTTPHeaderField: "Content-Type") }
+        for (k, v) in headers { q.setValue(v, forHTTPHeaderField: k) }
         if let host { q.setValue(host, forHTTPHeaderField: "Host") }
         let (d, r) = try await URLSession.shared.data(for: q); let h = r as! HTTPURLResponse
         return (h.statusCode, d, h)
@@ -120,5 +125,22 @@ final class BridgeTests: XCTestCase {
     }
     func testForeignHostHeaderIsRefused() async throws {
         try start([]); let s = try await call("GET", "/eSCL/ScannerStatus", host: "evil.example").0; XCTAssertEqual(s, 403)
+    }
+    func testWebPagesCannotStartScans() async throws {
+        try start([page1])
+        for h in [["Origin": "https://evil.example"], ["Sec-Fetch-Site": "cross-site"], ["Content-Type": "text/plain"]] {
+            let s = try await call("POST", "/eSCL/ScanJobs", body: settingsXML(), headers: h).0
+            XCTAssertTrue([403, 415].contains(s), "\(h) gave \(s)")
+        }
+        XCTAssertNil(printer.last("CreateScanJobRequest"))
+    }
+    func testHugeChunkSizeDoesNotCrashTheServer() async throws {
+        try start([])
+        let fd = try Socket.connect(host: "127.0.0.1", port: server.port, readTimeout: 2)
+        defer { close(fd) }
+        XCTAssertTrue(Socket.writeAll(fd, Data("POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n7fffffffffffffff\r\n".utf8)))
+        var b: UInt8 = 0
+        XCTAssertEqual(read(fd, &b, 1), 0) // refused by closing
+        let s = try await call("GET", "/eSCL/ScannerStatus").0; XCTAssertEqual(s, 200)
     }
 }
