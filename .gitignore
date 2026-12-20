@@ -1,0 +1,6 @@
+.build/
+build/
+*.jpg
+*.jpeg
+*.pdf
+.DS_Store
